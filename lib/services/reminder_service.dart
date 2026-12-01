@@ -42,6 +42,24 @@ AndroidNotificationDetails _alarmNotificationDetails() => AndroidNotificationDet
   ],
 );
 
+Future<void> _scheduleAlarmNotification({
+  required FlutterLocalNotificationsPlugin plugin,
+  required int id,
+  required String title,
+  required String body,
+  required tz.TZDateTime scheduledAt,
+  required String payload,
+}) async {
+  final details = NotificationDetails(android: _alarmNotificationDetails());
+  try {
+    await plugin.zonedSchedule(id, title, body, scheduledAt, details,
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle, payload: payload);
+  } catch (_) {
+    await plugin.zonedSchedule(id, title, body, scheduledAt, details,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle, payload: payload);
+  }
+}
+
 @pragma('vm:entry-point')
 void lifeOsAlarmNotificationBackgroundResponse(NotificationResponse response) async {
   final id = response.id;
@@ -58,13 +76,12 @@ void lifeOsAlarmNotificationBackgroundResponse(NotificationResponse response) as
     final data = jsonDecode(payload) as Map<String, dynamic>;
     final snoozeAt = await _scheduledTime(DateTime.now().add(const Duration(minutes: 5)));
     await plugin.cancel(id);
-    await plugin.zonedSchedule(
-      id,
-      data['title'] as String? ?? 'LifeOS reminder',
-      data['body'] as String? ?? 'Reminder',
-      snoozeAt,
-      NotificationDetails(android: _alarmNotificationDetails()),
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    await _scheduleAlarmNotification(
+      plugin: plugin,
+      id: id,
+      title: data['title'] as String? ?? 'LifeOS reminder',
+      body: data['body'] as String? ?? 'Reminder',
+      scheduledAt: snoozeAt,
       payload: payload,
     );
   }
@@ -162,15 +179,15 @@ class ReminderService {
       return;
     }
     await initialize(requestPermission: true);
-    final details = NotificationDetails(android: _alarmNotificationDetails());
     final scheduledAt = await _scheduledTime(at);
-    try {
-      await _plugin.zonedSchedule(id, title, body, scheduledAt, details,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle, payload: AlarmPayload(id: id, title: title, body: body).toJson());
-    } catch (_) {
-      await _plugin.zonedSchedule(id, title, body, scheduledAt, details,
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle, payload: AlarmPayload(id: id, title: title, body: body).toJson());
-    }
+    await _scheduleAlarmNotification(
+      plugin: _plugin,
+      id: id,
+      title: title,
+      body: body,
+      scheduledAt: scheduledAt,
+      payload: AlarmPayload(id: id, title: title, body: body).toJson(),
+    );
   }
 
   Future<void> cancel(int id) async {
