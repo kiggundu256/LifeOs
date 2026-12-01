@@ -459,8 +459,13 @@ class _TasksScreenState extends State<TasksScreen> {
               if (action == 'edit') await _editTask(task);
               if (action == 'archive') {
                 await widget.repository.archiveTask(task.id, !_showArchived);
-                if (_showArchived && task.reminderAt != null && !task.isComplete) {
-                  await ReminderService.instance.schedule(id: 1000000000 + task.id, title: task.title, body: 'Task reminder', at: task.reminderAt!);
+                if (_showArchived && !task.isComplete) {
+                  final alarmAt = ReminderService.taskAlarmTime(dueAt: task.dueAt, reminderAt: task.reminderAt);
+                  if (alarmAt != null) {
+                    await ReminderService.instance.schedule(id: 1000000000 + task.id, title: task.title, body: 'Task deadline', at: alarmAt);
+                  } else {
+                    await ReminderService.instance.cancelTask(task.id);
+                  }
                 } else {
                   await ReminderService.instance.cancelTask(task.id);
                 }
