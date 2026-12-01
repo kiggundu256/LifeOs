@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -56,6 +57,22 @@ void lifeOsAlarmNotificationBackgroundResponse(NotificationResponse response) as
   }
 }
 
+class AlarmPayload {
+  const AlarmPayload({required this.id, required this.title, required this.body});
+  final int id;
+  final String title;
+  final String body;
+  String toJson() => jsonEncode({'id': id, 'title': title, 'body': body});
+  static AlarmPayload? tryParse(String? payload) {
+    if (payload == null || payload.isEmpty) return null;
+    try {
+      final data = jsonDecode(payload) as Map<String, dynamic>;
+      final id = data['id'];
+      if (id is! int) return null;
+      return AlarmPayload(id: id, title: data['title'] as String? ?? 'LifeOS reminder', body: data['body'] as String? ?? 'Reminder');
+    } catch (_) { return null; }
+  }
+}
 class ReminderService {
   ReminderService._();
   static final ReminderService instance = ReminderService._();
@@ -63,6 +80,35 @@ class ReminderService {
   bool _ready = false;
   bool _notificationPermissionChecked = false;
   bool _exactAlarmPermissionChecked = false;
+  void Function(AlarmPayload alarm)? _alarmHandler;
+
+  void setAlarmHandler(void Function(AlarmPayload alarm) handler) { _alarmHandler = handler; }
+
+  Future<AlarmPayload?> getLaunchAlarm() async {
+    await initialize();
+    final details = await _plugin.getNotificationAppLaunchDetails();
+    if (details?.didNotificationLaunchApp != true) return null;
+    return AlarmPayload.tryParse(details?.notificationResponse?.payload);
+  }
+
+  void _handleForegroundResponse(NotificationResponse response) {
+    final alarm = AlarmPayload.tryParse(response.payload);
+    if (alarm == null) return;
+    if (response.actionId == 'dismiss') {
+      unawaited(dismiss(alarm.id));
+    } else if (response.actionId == 'snooze_5') {
+      unawaited(snooze(alarm));
+    } else {
+      _alarmHandler?.call(alarm);
+    }
+  }
+
+  Future<void> dismiss(int id) => cancel(id);
+
+  Future<void> snooze(AlarmPayload alarm) async {
+    await cancel(alarm.id);
+    await schedule(id: alarm.id, title: alarm.title, body: alarm.body, at: DateTime.now().add(const Duration(minutes: 5)));
+  }
 
   static DateTime? taskAlarmTime({DateTime? dueAt, DateTime? reminderAt}) {
     if (reminderAt != null) return reminderAt;
@@ -78,7 +124,7 @@ class ReminderService {
     if (!_ready) {
       tz_data.initializeTimeZones();
       const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
-      await _plugin.initialize(settings, onDidReceiveBackgroundNotificationResponse: lifeOsAlarmNotificationBackgroundResponse);
+      await _plugin.initialize(settings, onDidReceiveNotificationResponse: _handleForegroundResponse, onDidReceiveBackgroundNotificationResponse: lifeOsAlarmNotificationBackgroundResponse);
       _ready = true;
     }
     final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
@@ -106,10 +152,10 @@ class ReminderService {
     final scheduledAt = tz.TZDateTime.from(at, tz.local);
     try {
       await _plugin.zonedSchedule(id, title, body, scheduledAt, details,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle, payload: 'lifeos:$id');
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle, payload: AlarmPayload(id: id, title: title, body: body).toJson());
     } catch (_) {
       await _plugin.zonedSchedule(id, title, body, scheduledAt, details,
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle, payload: 'lifeos:$id');
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle, payload: AlarmPayload(id: id, title: title, body: body).toJson());
     }
   }
 
