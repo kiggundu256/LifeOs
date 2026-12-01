@@ -3,10 +3,23 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 const _alarmChannelId = 'lifeos_alarm_reminders';
+
+Future<tz.TZDateTime> _scheduledTime(DateTime value) async {
+  tz_data.initializeTimeZones();
+  try {
+    final deviceTimezone = await FlutterTimezone.getLocalTimezone();
+    tz.setLocalLocation(tz.getLocation(deviceTimezone));
+    return tz.TZDateTime.from(value, tz.local);
+  } catch (_) {
+    // Preserve the correct absolute instant if the OS timezone cannot be read.
+    return tz.TZDateTime.from(value.toUtc(), tz.getLocation('UTC'));
+  }
+}
 
 AndroidNotificationDetails _alarmNotificationDetails() => AndroidNotificationDetails(
   _alarmChannelId,
@@ -43,13 +56,13 @@ void lifeOsAlarmNotificationBackgroundResponse(NotificationResponse response) as
     final payload = response.payload;
     if (payload == null) return;
     final data = jsonDecode(payload) as Map<String, dynamic>;
-    tz_data.initializeTimeZones();
+    final snoozeAt = await _scheduledTime(DateTime.now().add(const Duration(minutes: 5)));
     await plugin.cancel(id);
     await plugin.zonedSchedule(
       id,
       data['title'] as String? ?? 'LifeOS reminder',
       data['body'] as String? ?? 'Reminder',
-      tz.TZDateTime.now(tz.local).add(const Duration(minutes: 5)),
+      snoozeAt,
       NotificationDetails(android: _alarmNotificationDetails()),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       payload: payload,
@@ -73,6 +86,7 @@ class AlarmPayload {
     } catch (_) { return null; }
   }
 }
+
 class ReminderService {
   ReminderService._();
   static final ReminderService instance = ReminderService._();
@@ -149,7 +163,7 @@ class ReminderService {
     }
     await initialize(requestPermission: true);
     final details = NotificationDetails(android: _alarmNotificationDetails());
-    final scheduledAt = tz.TZDateTime.from(at, tz.local);
+    final scheduledAt = await _scheduledTime(at);
     try {
       await _plugin.zonedSchedule(id, title, body, scheduledAt, details,
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle, payload: AlarmPayload(id: id, title: title, body: body).toJson());
