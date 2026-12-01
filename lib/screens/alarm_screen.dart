@@ -61,7 +61,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
   void initState() {
     super.initState();
     _player = AudioPlayer();
-    _startAlarmSound();
+    unawaited(_startAlarmSound());
   }
 
   Future<void> _startAlarmSound() async {
