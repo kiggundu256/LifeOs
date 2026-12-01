@@ -1,19 +1,104 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 
 import '../services/reminder_service.dart';
 
-class AlarmScreen extends StatelessWidget {
-  const AlarmScreen({super.key, required this.alarm});
+Uint8List _createAlarmTone() {
+  const sampleRate = 16000;
+  const durationMs = 1200;
+  const sampleCount = sampleRate * durationMs ~/ 1000;
+  const dataLength = sampleCount * 2;
+  final bytes = Uint8List(44 + dataLength);
+  final header = ByteData.sublistView(bytes);
+  void ascii(int offset, String value) {
+    for (var i = 0; i < value.length; i++) {
+      bytes[offset + i] = value.codeUnitAt(i);
+    }
+  }
+  ascii(0, 'RIFF');
+  header.setUint32(4, 36 + dataLength, Endian.little);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  header.setUint32(16, 16, Endian.little);
+  header.setUint16(20, 1, Endian.little);
+  header.setUint16(22, 1, Endian.little);
+  header.setUint32(24, sampleRate, Endian.little);
+  header.setUint32(28, sampleRate * 2, Endian.little);
+  header.setUint16(32, 2, Endian.little);
+  header.setUint16(34, 16, Endian.little);
+  ascii(36, 'data');
+  header.setUint32(40, dataLength, Endian.little);
+  for (var i = 0; i < sampleCount; i++) {
+    final ms = i * 1000 / sampleRate;
+    final first = ms < 250;
+    final second = ms >= 370 && ms < 620;
+    final third = ms >= 740 && ms < 990;
+    final frequency = second ? 660.0 : 880.0;
+    final sample = first || second || third
+        ? (math.sin(2 * math.pi * frequency * i / sampleRate) * 6500).round()
+        : 0;
+    header.setInt16(44 + i * 2, sample, Endian.little);
+  }
+  return bytes;
+}
 
+class AlarmScreen extends StatefulWidget {
+  const AlarmScreen({super.key, required this.alarm});
   final AlarmPayload alarm;
 
+  @override
+  State<AlarmScreen> createState() => _AlarmScreenState();
+}
+
+class _AlarmScreenState extends State<AlarmScreen> {
+  late final AudioPlayer _player;
+
+  @override
+  void initState() {
+    super.initState();
+    _player = AudioPlayer();
+    _startAlarmSound();
+  }
+
+  Future<void> _startAlarmSound() async {
+    try {
+      await _player.setAudioContext(AudioContext(
+        android: AudioContextAndroid(
+          usageType: AndroidUsageType.alarm,
+          contentType: AndroidContentType.sonification,
+          audioFocus: AndroidAudioFocus.gainTransient,
+        ),
+      ));
+      await _player.setReleaseMode(ReleaseMode.loop);
+      await _player.play(BytesSource(_createAlarmTone()), volume: 0.85);
+    } catch (_) {
+      // Notification sound remains the fallback if audio playback is unavailable.
+    }
+  }
+
+  Future<void> _stopAlarmSound() async {
+    try { await _player.stop(); } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    unawaited(_player.dispose());
+    super.dispose();
+  }
+
   Future<void> _snooze(BuildContext context) async {
-    await ReminderService.instance.snooze(alarm);
+    await _stopAlarmSound();
+    await ReminderService.instance.snooze(widget.alarm);
     if (context.mounted) Navigator.of(context).pop();
   }
 
   Future<void> _dismiss(BuildContext context) async {
-    await ReminderService.instance.dismiss(alarm.id);
+    await _stopAlarmSound();
+    await ReminderService.instance.dismiss(widget.alarm.id);
     if (context.mounted) Navigator.of(context).pop();
   }
 
@@ -31,24 +116,19 @@ class AlarmScreen extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Container(
-                    width: 104,
-                    height: 104,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF263B62),
-                      borderRadius: BorderRadius.circular(32),
-                    ),
+                    width: 104, height: 104,
+                    decoration: BoxDecoration(color: const Color(0xFF263B62), borderRadius: BorderRadius.circular(32)),
                     child: const Icon(Icons.alarm_rounded, color: Color(0xFF9DBBFF), size: 58),
                   ),
                   const SizedBox(height: 34),
                   const Text('LIFEOS REMINDER', style: TextStyle(color: Color(0xFF9DBBFF), fontSize: 12, letterSpacing: 2.2, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 18),
-                  Text(alarm.title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 30, height: 1.15, fontWeight: FontWeight.w800)),
+                  Text(widget.alarm.title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 30, height: 1.15, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 12),
-                  Text(alarm.body, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFB8C3D6), fontSize: 16, height: 1.45)),
+                  Text(widget.alarm.body, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFB8C3D6), fontSize: 16, height: 1.45)),
                   const SizedBox(height: 54),
                   SizedBox(
-                    width: double.infinity,
-                    height: 58,
+                    width: double.infinity, height: 58,
                     child: FilledButton.icon(
                       onPressed: () => _dismiss(context),
                       icon: const Icon(Icons.check_circle_outline_rounded),
@@ -58,8 +138,7 @@ class AlarmScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   SizedBox(
-                    width: double.infinity,
-                    height: 54,
+                    width: double.infinity, height: 54,
                     child: OutlinedButton.icon(
                       onPressed: () => _snooze(context),
                       icon: const Icon(Icons.snooze_rounded),
@@ -68,7 +147,7 @@ class AlarmScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 22),
-                  const Text('Choose an action to clear this reminder.', style: TextStyle(color: Color(0xFF8391A8), fontSize: 12)),
+                  const Text('The alarm repeats until you choose an action.', style: TextStyle(color: Color(0xFF8391A8), fontSize: 12)),
                 ],
               ),
             ),
