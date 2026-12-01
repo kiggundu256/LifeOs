@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'screens/alarm_screen.dart';
 import 'screens/ai_assistant_screen.dart';
 import 'screens/focus_guard_screen.dart';
 
@@ -13,16 +14,28 @@ import 'screens/quick_capture_screen.dart';
 import 'services/reminder_service.dart';
 import 'repositories/lifeos_repository.dart';
 
-void main() => runApp(const LifeOsApp());
+final GlobalKey<NavigatorState> lifeOsNavigatorKey = GlobalKey<NavigatorState>();
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  ReminderService.instance.setAlarmHandler((alarm) {
+    lifeOsNavigatorKey.currentState?.push(MaterialPageRoute<void>(builder: (_) => AlarmScreen(alarm: alarm)));
+  });
+  await ReminderService.instance.initialize();
+  final launchAlarm = await ReminderService.instance.getLaunchAlarm();
+  runApp(LifeOsApp(initialAlarm: launchAlarm));
+}
 
 class LifeOsApp extends StatelessWidget {
-  const LifeOsApp({super.key});
+  const LifeOsApp({super.key, this.initialAlarm});
+  final AlarmPayload? initialAlarm;
 
   @override
   Widget build(BuildContext context) {
     const seed = Color(0xFF4567D7);
     return MaterialApp(
       title: 'LifeOS',
+      navigatorKey: lifeOsNavigatorKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -59,13 +72,14 @@ class LifeOsApp extends StatelessWidget {
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFF4567D7), width: 1.5)),
         ),
       ),
-      home: const LifeOsShell(),
+      home: LifeOsShell(initialAlarm: initialAlarm),
     );
   }
 }
 
 class LifeOsShell extends StatefulWidget {
-  const LifeOsShell({super.key});
+  const LifeOsShell({super.key, this.initialAlarm});
+  final AlarmPayload? initialAlarm;
 
   @override
   State<LifeOsShell> createState() => _LifeOsShellState();
@@ -82,6 +96,14 @@ class _LifeOsShellState extends State<LifeOsShell> {
   void initState() {
     super.initState();
     _restoreSavedAlarms();
+    if (widget.initialAlarm != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        lifeOsNavigatorKey.currentState?.push(
+          MaterialPageRoute<void>(builder: (_) => AlarmScreen(alarm: widget.initialAlarm!)),
+        );
+      });
+    }
   }
 
   Future<void> _restoreSavedAlarms() async {
