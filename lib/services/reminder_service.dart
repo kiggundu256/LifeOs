@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -37,18 +38,20 @@ void lifeOsAlarmNotificationBackgroundResponse(NotificationResponse response) as
     await plugin.cancel(id);
     return;
   }
-  if (response.actionId == 'snooze_5' && response.notification != null) {
+  if (response.actionId == 'snooze_5') {
+    final payload = response.payload;
+    if (payload == null) return;
+    final data = jsonDecode(payload) as Map<String, dynamic>;
     tz_data.initializeTimeZones();
-    final notification = response.notification!;
     await plugin.cancel(id);
     await plugin.zonedSchedule(
       id,
-      notification.title ?? 'LifeOS reminder',
-      notification.body ?? 'Reminder',
+      data['title'] as String? ?? 'LifeOS reminder',
+      data['body'] as String? ?? 'Reminder',
       tz.TZDateTime.now(tz.local).add(const Duration(minutes: 5)),
       NotificationDetails(android: _alarmNotificationDetails()),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      payload: response.payload,
+      payload: payload,
     );
   }
 }
