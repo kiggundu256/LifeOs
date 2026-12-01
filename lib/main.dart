@@ -323,8 +323,9 @@ class _TasksScreenState extends State<TasksScreen> {
     if (result == null) return;
     try {
       final id = await widget.repository.saveTask(id: task?.id, title: result.title, notes: result.notes, dueAt: result.dueAt, reminderAt: result.reminderAt);
-      if (result.reminderAt != null && !(task?.isComplete ?? false)) {
-        await ReminderService.instance.schedule(id: 1000000000 + id, title: result.title, body: 'Task reminder', at: result.reminderAt!);
+      final alarmAt = ReminderService.taskAlarmTime(dueAt: result.dueAt, reminderAt: result.reminderAt);
+      if (alarmAt != null && !(task?.isComplete ?? false)) {
+        await ReminderService.instance.schedule(id: 1000000000 + id, title: result.title, body: 'Task deadline', at: alarmAt);
       } else {
         await ReminderService.instance.cancelTask(id);
       }
@@ -368,7 +369,10 @@ class _TasksScreenState extends State<TasksScreen> {
               final complete = value ?? false;
               await widget.repository.setTaskComplete(task.id, complete);
               if (complete) { await ReminderService.instance.cancelTask(task.id); }
-              else if (task.reminderAt != null) { await ReminderService.instance.schedule(id: 1000000000 + task.id, title: task.title, body: 'Task reminder', at: task.reminderAt!); }
+              else {
+                final alarmAt = ReminderService.taskAlarmTime(dueAt: task.dueAt, reminderAt: task.reminderAt);
+                if (alarmAt != null) await ReminderService.instance.schedule(id: 1000000000 + task.id, title: task.title, body: 'Task deadline', at: alarmAt);
+              }
               if (mounted) setState(_load);
             }),
             title: Text(task.title, style: TextStyle(decoration: task.isComplete ? TextDecoration.lineThrough : null), maxLines: 2, overflow: TextOverflow.ellipsis),
