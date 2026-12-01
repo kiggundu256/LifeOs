@@ -4,6 +4,7 @@ import 'screens/focus_guard_screen.dart';
 
 import 'models/idea.dart';
 import 'models/life_task.dart';
+import 'models/planner_recurrence.dart';
 import 'screens/performance_screen.dart';
 import 'screens/planner_screen.dart';
 import 'screens/brain_vault_screen.dart';
@@ -76,6 +77,61 @@ class _LifeOsShellState extends State<LifeOsShell> {
   final _performanceKey = GlobalKey<PerformanceScreenState>();
   final _plannerKey = GlobalKey<PlannerScreenState>();
   final _repository = LifeosRepository();
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSavedAlarms();
+  }
+
+  Future<void> _restoreSavedAlarms() async {
+    try {
+      final now = DateTime.now();
+      final tasks = await _repository.getTasks();
+      for (final task in tasks) {
+        if (task.isComplete) continue;
+        final alarmAt = ReminderService.taskAlarmTime(dueAt: task.dueAt, reminderAt: task.reminderAt);
+        if (alarmAt != null && alarmAt.isAfter(now)) {
+          await ReminderService.instance.schedule(
+            id: 1000000000 + task.id,
+            title: task.title,
+            body: 'Task deadline',
+            at: alarmAt,
+          );
+        }
+      }
+
+      final events = await _repository.getEvents(
+        from: now.subtract(const Duration(days: 370)),
+        to: now.add(const Duration(days: 90)),
+      );
+      for (final event in events) {
+        final reminder = (event['reminder_minutes'] as int?) ?? 0;
+        if (reminder <= 0) continue;
+        final eventId = event['id'] as int;
+        final start = DateTime.fromMillisecondsSinceEpoch(event['starts_at'] as int);
+        final dates = PlannerRecurrence.occurrences(
+          startsAt: start,
+          rule: event['recurrence_rule'] as String?,
+          from: now,
+          to: now.add(const Duration(days: 90)),
+          limit: 90,
+        );
+        for (var index = 0; index < dates.length; index++) {
+          final alarmAt = dates[index].subtract(Duration(minutes: reminder));
+          if (!alarmAt.isAfter(now)) continue;
+          await ReminderService.instance.schedule(
+            id: eventId * 100 + index + 1,
+            title: event['title'] as String,
+            body: 'Upcoming event · starts in $reminder minutes',
+            at: alarmAt,
+          );
+        }
+      }
+    } catch (_) {
+      // Keep startup resilient; Android permissions can be enabled later in Settings.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
