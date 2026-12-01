@@ -72,17 +72,19 @@ void lifeOsAlarmNotificationBackgroundResponse(NotificationResponse response) as
   }
   if (response.actionId == 'snooze_5') {
     final payload = response.payload;
-    if (payload == null) return;
-    final data = jsonDecode(payload) as Map<String, dynamic>;
+    final alarm = AlarmPayload.tryParse(payload);
+    // Ignore malformed or mismatched action payloads instead of crashing the
+    // background isolate or snoozing a different notification.
+    if (alarm == null || alarm.id != id) return;
     final snoozeAt = await _scheduledTime(DateTime.now().add(const Duration(minutes: 5)));
     await plugin.cancel(id);
     await _scheduleAlarmNotification(
       plugin: plugin,
       id: id,
-      title: data['title'] as String? ?? 'LifeOS reminder',
-      body: data['body'] as String? ?? 'Reminder',
+      title: alarm.title,
+      body: alarm.body,
       scheduledAt: snoozeAt,
-      payload: payload,
+      payload: alarm.toJson(),
     );
   }
 }
