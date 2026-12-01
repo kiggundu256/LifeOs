@@ -56,6 +56,7 @@ class AlarmScreen extends StatefulWidget {
 
 class _AlarmScreenState extends State<AlarmScreen> {
   late final AudioPlayer _player;
+  bool _canPop = false;
 
   @override
   void initState() {
@@ -90,22 +91,30 @@ class _AlarmScreenState extends State<AlarmScreen> {
     super.dispose();
   }
 
+  void _closeAlarm(BuildContext context) {
+    if (!mounted) return;
+    setState(() => _canPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) Navigator.of(context).pop();
+    });
+  }
+
   Future<void> _snooze(BuildContext context) async {
     await _stopAlarmSound();
     await ReminderService.instance.snooze(widget.alarm);
-    if (context.mounted) Navigator.of(context).pop();
+    if (context.mounted) _closeAlarm(context);
   }
 
   Future<void> _dismiss(BuildContext context) async {
     await _stopAlarmSound();
     await ReminderService.instance.dismiss(widget.alarm.id);
-    if (context.mounted) Navigator.of(context).pop();
+    if (context.mounted) _closeAlarm(context);
   }
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: false,
+      canPop: _canPop,
       child: Scaffold(
         backgroundColor: const Color(0xFF101827),
         body: SafeArea(
