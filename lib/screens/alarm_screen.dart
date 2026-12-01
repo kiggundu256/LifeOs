@@ -66,7 +66,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
 
   Future<void> _startAlarmSound() async {
     try {
-      await _player.setAudioContext(AudioContext(
+      await _player.setAudioContext(const AudioContext(
         android: AudioContextAndroid(
           usageType: AndroidUsageType.alarm,
           contentType: AndroidContentType.sonification,
