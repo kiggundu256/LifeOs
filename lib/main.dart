@@ -109,28 +109,37 @@ class _LifeOsShellState extends State<LifeOsShell> {
   Future<void> _restoreSavedAlarms() async {
     try {
       final now = DateTime.now();
-      final tasks = await _repository.getTasks();
+      // Reconcile every stored task so stale alarms cannot survive completion,
+      // archiving, or removal of its due date.
+      final tasks = await _repository.getTasks(includeArchived: true);
       for (final task in tasks) {
-        if (task.isComplete) continue;
+        final alarmId = 1000000000 + task.id;
         final alarmAt = ReminderService.taskAlarmTime(dueAt: task.dueAt, reminderAt: task.reminderAt);
-        if (alarmAt != null && alarmAt.isAfter(now)) {
-          await ReminderService.instance.schedule(
-            id: 1000000000 + task.id,
-            title: task.title,
-            body: 'Task deadline',
-            at: alarmAt,
-          );
+        if (task.isComplete || task.isArchived || alarmAt == null || !alarmAt.isAfter(now)) {
+          await ReminderService.instance.cancel(alarmId);
+          continue;
         }
+        await ReminderService.instance.schedule(
+          id: alarmId,
+          title: task.title,
+          body: 'Task deadline',
+          at: alarmAt,
+        );
       }
 
+      // Reconcile all events, including archived ones, before rebuilding
+      // their upcoming recurrence alarms.
       final events = await _repository.getEvents(
+        includeArchived: true,
         from: now.subtract(const Duration(days: 370)),
         to: now.add(const Duration(days: 90)),
       );
       for (final event in events) {
-        final reminder = (event['reminder_minutes'] as int?) ?? 0;
-        if (reminder <= 0) continue;
         final eventId = event['id'] as int;
+        await ReminderService.instance.cancelEventRange(eventId);
+        final archived = ((event['is_archived'] as int?) ?? 0) == 1;
+        final reminder = (event['reminder_minutes'] as int?) ?? 0;
+        if (archived || reminder <= 0) continue;
         final start = DateTime.fromMillisecondsSinceEpoch(event['starts_at'] as int);
         final dates = PlannerRecurrence.occurrences(
           startsAt: start,
