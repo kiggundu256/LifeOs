@@ -11,6 +11,9 @@ void main() {
   const permissions = [
     '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
     '    <uses-permission android:name="android.permission.INTERNET" />',
+    '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+    '    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+    '    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
   ];
   for (final permission in permissions) {
     final name = permission.split('"')[1];
