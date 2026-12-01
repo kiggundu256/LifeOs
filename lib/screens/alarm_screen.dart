@@ -57,6 +57,7 @@ class AlarmScreen extends StatefulWidget {
 class _AlarmScreenState extends State<AlarmScreen> {
   late final AudioPlayer _player;
   bool _canPop = false;
+  bool _isHandlingAction = false;
 
   @override
   void initState() {
@@ -99,17 +100,35 @@ class _AlarmScreenState extends State<AlarmScreen> {
     });
   }
 
-  Future<void> _snooze(BuildContext context) async {
+  Future<void> _performAlarmAction(
+    BuildContext context,
+    Future<void> Function() action,
+  ) async {
+    if (_isHandlingAction) return;
+    setState(() => _isHandlingAction = true);
     await _stopAlarmSound();
-    await ReminderService.instance.snooze(widget.alarm);
-    if (context.mounted) _closeAlarm(context);
+    try {
+      await action();
+      if (context.mounted) _closeAlarm(context);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isHandlingAction = false);
+      unawaited(_startAlarmSound());
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not update this alarm. Please try again.')),
+      );
+    }
   }
 
-  Future<void> _dismiss(BuildContext context) async {
-    await _stopAlarmSound();
-    await ReminderService.instance.dismiss(widget.alarm.id);
-    if (context.mounted) _closeAlarm(context);
-  }
+  Future<void> _snooze(BuildContext context) => _performAlarmAction(
+    context,
+    () => ReminderService.instance.snooze(widget.alarm),
+  );
+
+  Future<void> _dismiss(BuildContext context) => _performAlarmAction(
+    context,
+    () => ReminderService.instance.dismiss(widget.alarm.id),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -139,7 +158,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
                   SizedBox(
                     width: double.infinity, height: 58,
                     child: FilledButton.icon(
-                      onPressed: () => _dismiss(context),
+                      onPressed: _isHandlingAction ? null : () => _dismiss(context),
                       icon: const Icon(Icons.check_circle_outline_rounded),
                       label: const Text('I’m done — dismiss alarm'),
                       style: FilledButton.styleFrom(backgroundColor: const Color(0xFF315FE7), foregroundColor: Colors.white, textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17))),
@@ -149,7 +168,7 @@ class _AlarmScreenState extends State<AlarmScreen> {
                   SizedBox(
                     width: double.infinity, height: 54,
                     child: OutlinedButton.icon(
-                      onPressed: () => _snooze(context),
+                      onPressed: _isHandlingAction ? null : () => _snooze(context),
                       icon: const Icon(Icons.snooze_rounded),
                       label: const Text('Snooze for 5 minutes'),
                       style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Color(0xFF60718D)), textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17))),
