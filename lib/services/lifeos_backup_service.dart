@@ -40,7 +40,7 @@ class LifeOsBackupService {
     final stamp = DateTime.now().toIso8601String().replaceAll(':', '-').replaceAll('.', '-');
     return FilePicker.platform.saveFile(
       dialogTitle: 'Save LifeOS backup',
-      fileName: 'LifeOS-backup-${stamp}.lifeosbackup',
+      fileName: 'LifeOS-backup-$stamp.lifeosbackup',
       bytes: bytes,
     );
   }
@@ -54,7 +54,7 @@ class LifeOsBackupService {
       final escaped = snapshot.path.replaceAll("'", "''");
       // VACUUM INTO creates a transactionally consistent SQLite snapshot,
       // including committed WAL content, without closing the live database.
-      await db.execute("VACUUM INTO '${escaped}'");
+      await db.execute("VACUUM INTO '$escaped'");
       final snapshotBytes = await snapshot.readAsBytes();
       final archive = Archive();
       archive.addFile(ArchiveFile(_databaseName, snapshotBytes.length, snapshotBytes));
@@ -185,12 +185,12 @@ class LifeOsBackupService {
       final currentDb = await AppDatabase.instance.database;
       final currentSnapshotPath = p.join(work.path, 'current.sqlite');
       final escapedCurrent = currentSnapshotPath.replaceAll("'", "''");
-      await currentDb.execute("VACUUM INTO '${escapedCurrent}'");
+      await currentDb.execute("VACUUM INTO '$escapedCurrent'");
       await File(currentSnapshotPath).copy(rollbackDatabase.path);
       await AppDatabase.instance.closeForMaintenance();
       final liveDbFile = File(dbPath);
       for (final suffix in ['-wal', '-shm']) {
-        final sidecar = File('${dbPath}${suffix}');
+        final sidecar = File('$dbPath$suffix');
         if (await sidecar.exists()) await sidecar.delete();
       }
       if (await liveAttachments.exists()) {
