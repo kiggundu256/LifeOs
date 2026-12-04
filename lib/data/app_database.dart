@@ -7,6 +7,13 @@ class AppDatabase {
 
   Database? _database;
 
+  /// Closes the live handle before an atomic database restore or replacement.
+  Future<void> closeForMaintenance() async {
+    final current = _database;
+    _database = null;
+    if (current != null && current.isOpen) await current.close();
+  }
+
   Future<Database> get database async {
     if (_database != null) return _database!;
     final dbPath = await getDatabasesPath();
