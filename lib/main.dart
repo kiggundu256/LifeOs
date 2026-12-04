@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'screens/alarm_screen.dart';
 import 'screens/ai_assistant_screen.dart';
 import 'screens/focus_guard_screen.dart';
 
 import 'models/idea.dart';
 import 'models/life_task.dart';
+import 'models/planner_recurrence.dart';
 import 'screens/performance_screen.dart';
 import 'screens/planner_screen.dart';
 import 'screens/brain_vault_screen.dart';
@@ -12,16 +14,28 @@ import 'screens/quick_capture_screen.dart';
 import 'services/reminder_service.dart';
 import 'repositories/lifeos_repository.dart';
 
-void main() => runApp(const LifeOsApp());
+final GlobalKey<NavigatorState> lifeOsNavigatorKey = GlobalKey<NavigatorState>();
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  ReminderService.instance.setAlarmHandler((alarm) {
+    lifeOsNavigatorKey.currentState?.push(MaterialPageRoute<void>(builder: (_) => AlarmScreen(alarm: alarm)));
+  });
+  await ReminderService.instance.initialize();
+  final launchAlarm = await ReminderService.instance.getLaunchAlarm();
+  runApp(LifeOsApp(initialAlarm: launchAlarm));
+}
 
 class LifeOsApp extends StatelessWidget {
-  const LifeOsApp({super.key});
+  const LifeOsApp({super.key, this.initialAlarm});
+  final AlarmPayload? initialAlarm;
 
   @override
   Widget build(BuildContext context) {
     const seed = Color(0xFF4567D7);
     return MaterialApp(
       title: 'LifeOS',
+      navigatorKey: lifeOsNavigatorKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -58,13 +72,14 @@ class LifeOsApp extends StatelessWidget {
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFF4567D7), width: 1.5)),
         ),
       ),
-      home: const LifeOsShell(),
+      home: LifeOsShell(initialAlarm: initialAlarm),
     );
   }
 }
 
 class LifeOsShell extends StatefulWidget {
-  const LifeOsShell({super.key});
+  const LifeOsShell({super.key, this.initialAlarm});
+  final AlarmPayload? initialAlarm;
 
   @override
   State<LifeOsShell> createState() => _LifeOsShellState();
@@ -76,6 +91,78 @@ class _LifeOsShellState extends State<LifeOsShell> {
   final _performanceKey = GlobalKey<PerformanceScreenState>();
   final _plannerKey = GlobalKey<PlannerScreenState>();
   final _repository = LifeosRepository();
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSavedAlarms();
+    if (widget.initialAlarm != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        lifeOsNavigatorKey.currentState?.push(
+          MaterialPageRoute<void>(builder: (_) => AlarmScreen(alarm: widget.initialAlarm!)),
+        );
+      });
+    }
+  }
+
+  Future<void> _restoreSavedAlarms() async {
+    try {
+      final now = DateTime.now();
+      // Reconcile every stored task so stale alarms cannot survive completion,
+      // archiving, or removal of its due date.
+      final tasks = await _repository.getTasks(includeArchived: true);
+      for (final task in tasks) {
+        final alarmId = 1000000000 + task.id;
+        final alarmAt = ReminderService.taskAlarmTime(dueAt: task.dueAt, reminderAt: task.reminderAt);
+        if (task.isComplete || task.isArchived || alarmAt == null || !alarmAt.isAfter(now)) {
+          await ReminderService.instance.cancel(alarmId);
+          continue;
+        }
+        await ReminderService.instance.schedule(
+          id: alarmId,
+          title: task.title,
+          body: 'Task deadline',
+          at: alarmAt,
+        );
+      }
+
+      // Reconcile all events, including archived ones, before rebuilding
+      // their upcoming recurrence alarms.
+      final events = await _repository.getEvents(
+        includeArchived: true,
+        from: now.subtract(const Duration(days: 370)),
+        to: now.add(const Duration(days: 90)),
+      );
+      for (final event in events) {
+        final eventId = event['id'] as int;
+        await ReminderService.instance.cancelEventRange(eventId);
+        final archived = ((event['is_archived'] as int?) ?? 0) == 1;
+        final reminder = (event['reminder_minutes'] as int?) ?? 0;
+        if (archived || reminder <= 0) continue;
+        final start = DateTime.fromMillisecondsSinceEpoch(event['starts_at'] as int);
+        final dates = PlannerRecurrence.occurrences(
+          startsAt: start,
+          rule: event['recurrence_rule'] as String?,
+          from: now,
+          to: now.add(const Duration(days: 90)),
+          limit: 90,
+        );
+        for (var index = 0; index < dates.length; index++) {
+          final alarmAt = dates[index].subtract(Duration(minutes: reminder));
+          if (!alarmAt.isAfter(now)) continue;
+          await ReminderService.instance.schedule(
+            id: eventId * 100 + index + 1,
+            title: event['title'] as String,
+            body: 'Upcoming event · starts in $reminder minutes',
+            at: alarmAt,
+          );
+        }
+      }
+    } catch (_) {
+      // Keep startup resilient; Android permissions can be enabled later in Settings.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -323,8 +410,9 @@ class _TasksScreenState extends State<TasksScreen> {
     if (result == null) return;
     try {
       final id = await widget.repository.saveTask(id: task?.id, title: result.title, notes: result.notes, dueAt: result.dueAt, reminderAt: result.reminderAt);
-      if (result.reminderAt != null && !(task?.isComplete ?? false)) {
-        await ReminderService.instance.schedule(id: 1000000000 + id, title: result.title, body: 'Task reminder', at: result.reminderAt!);
+      final alarmAt = ReminderService.taskAlarmTime(dueAt: result.dueAt, reminderAt: result.reminderAt);
+      if (alarmAt != null && !(task?.isComplete ?? false)) {
+        await ReminderService.instance.schedule(id: 1000000000 + id, title: result.title, body: 'Task deadline', at: alarmAt);
       } else {
         await ReminderService.instance.cancelTask(id);
       }
@@ -368,7 +456,10 @@ class _TasksScreenState extends State<TasksScreen> {
               final complete = value ?? false;
               await widget.repository.setTaskComplete(task.id, complete);
               if (complete) { await ReminderService.instance.cancelTask(task.id); }
-              else if (task.reminderAt != null) { await ReminderService.instance.schedule(id: 1000000000 + task.id, title: task.title, body: 'Task reminder', at: task.reminderAt!); }
+              else {
+                final alarmAt = ReminderService.taskAlarmTime(dueAt: task.dueAt, reminderAt: task.reminderAt);
+                if (alarmAt != null) await ReminderService.instance.schedule(id: 1000000000 + task.id, title: task.title, body: 'Task deadline', at: alarmAt);
+              }
               if (mounted) setState(_load);
             }),
             title: Text(task.title, style: TextStyle(decoration: task.isComplete ? TextDecoration.lineThrough : null), maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -377,8 +468,13 @@ class _TasksScreenState extends State<TasksScreen> {
               if (action == 'edit') await _editTask(task);
               if (action == 'archive') {
                 await widget.repository.archiveTask(task.id, !_showArchived);
-                if (_showArchived && task.reminderAt != null && !task.isComplete) {
-                  await ReminderService.instance.schedule(id: 1000000000 + task.id, title: task.title, body: 'Task reminder', at: task.reminderAt!);
+                if (_showArchived && !task.isComplete) {
+                  final alarmAt = ReminderService.taskAlarmTime(dueAt: task.dueAt, reminderAt: task.reminderAt);
+                  if (alarmAt != null) {
+                    await ReminderService.instance.schedule(id: 1000000000 + task.id, title: task.title, body: 'Task deadline', at: alarmAt);
+                  } else {
+                    await ReminderService.instance.cancelTask(task.id);
+                  }
                 } else {
                   await ReminderService.instance.cancelTask(task.id);
                 }

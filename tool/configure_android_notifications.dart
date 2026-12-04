@@ -11,6 +11,9 @@ void main() {
   const permissions = [
     '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
     '    <uses-permission android:name="android.permission.INTERNET" />',
+    '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+    '    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+    '    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
   ];
   for (final permission in permissions) {
     final name = permission.split('"')[1];
@@ -30,6 +33,14 @@ void main() {
         </receiver>''';
   if (!xml.contains('ScheduledNotificationBootReceiver')) {
     xml = xml.replaceFirst('</application>', '$receivers\n    </application>');
+  }
+  // Allow the alarm activity to appear over the lock screen when Android
+  // grants full-screen notification access.
+  if (xml.contains('android:name=".MainActivity"') && !xml.contains('android:showWhenLocked="true"')) {
+    xml = xml.replaceFirst(
+      'android:name=".MainActivity"',
+      'android:name=".MainActivity" android:showWhenLocked="true" android:turnScreenOn="true"',
+    );
   }
   manifest.writeAsStringSync(xml);
 

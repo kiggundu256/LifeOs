@@ -65,12 +65,14 @@ class PlannerScreenState extends State<PlannerScreen> {
       }
       final tasks = await widget.repository.getTasks();
       for (final task in tasks) {
-        if (task.isComplete || task.reminderAt == null) continue;
+        if (task.isComplete) continue;
+        final alarmAt = ReminderService.taskAlarmTime(dueAt: task.dueAt, reminderAt: task.reminderAt);
+        if (alarmAt == null) continue;
         await ReminderService.instance.schedule(
           id: 1000000000 + task.id,
           title: task.title,
-          body: 'Task reminder',
-          at: task.reminderAt!,
+          body: 'Task deadline',
+          at: alarmAt,
         );
       }
     } catch (_) {
@@ -152,8 +154,9 @@ class PlannerScreenState extends State<PlannerScreen> {
   Future<void> _toggleTask(LifeTask task, bool complete) async {
     await widget.repository.setTaskComplete(task.id, complete);
     if (complete) { await ReminderService.instance.cancelTask(task.id); }
-    else if (task.reminderAt != null) {
-      await ReminderService.instance.schedule(id: 1000000000 + task.id, title: task.title, body: 'Task reminder', at: task.reminderAt!);
+    else {
+      final alarmAt = ReminderService.taskAlarmTime(dueAt: task.dueAt, reminderAt: task.reminderAt);
+      if (alarmAt != null) await ReminderService.instance.schedule(id: 1000000000 + task.id, title: task.title, body: 'Task deadline', at: alarmAt);
     }
     if (mounted) setState(_load);
   }
