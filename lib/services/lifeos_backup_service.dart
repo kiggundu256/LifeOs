@@ -260,15 +260,19 @@ class LifeOsBackupService {
     }
     final archive = ZipDecoder().decodeBytes(bytes, verify: true);
     final files = <String, Uint8List>{};
+    var expandedBytes = 0;
     for (final entry in archive.files) {
       if (!entry.isFile) continue;
       final name = entry.name.replaceAll('\\', '/');
-      if (name.startsWith('/') || name.split('/').any((part) => part == '..' || part.isEmpty)) {
+      if (!isSafeLifeOsBackupEntryPath(name)) {
         throw StateError('The backup contains an unsafe file path.');
       }
       if (files.containsKey(name)) throw StateError('The backup contains duplicate file entries.');
       final content = entry.content as List<int>;
-      if (content.length > _maxBackupBytes) throw StateError('A backup entry is too large.');
+      expandedBytes += content.length;
+      if (content.length > _maxBackupBytes || expandedBytes > _maxBackupBytes) {
+        throw StateError('The expanded backup exceeds the 512 MB safety limit.');
+      }
       files[name] = Uint8List.fromList(content);
     }
     final manifestBytes = files[_manifestName];
@@ -394,4 +398,11 @@ class _ParsedBackup {
   const _ParsedBackup(this.manifest, this.files);
   final Map<String, dynamic> manifest;
   final Map<String, Uint8List> files;
+}
+
+/// Returns false for archive paths that could escape the backup's own namespace.
+bool isSafeLifeOsBackupEntryPath(String path) {
+  final normalized = path.replaceAll('\\\\', '/');
+  if (normalized.isEmpty || normalized.startsWith('/') || RegExp(r'^[A-Za-z]:').hasMatch(normalized)) return false;
+  return !normalized.split('/').any((part) => part.isEmpty || part == '.' || part == '..');
 }
