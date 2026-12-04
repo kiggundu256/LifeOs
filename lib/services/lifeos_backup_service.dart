@@ -147,7 +147,6 @@ class LifeOsBackupService {
     final liveAttachments = Directory(p.join(support.path, 'second_brain', 'attachments'));
     final rollbackDatabase = File(p.join(work.path, 'rollback.sqlite'));
     final rollbackAttachments = Directory(p.join(work.path, 'rollback-attachments'));
-    var databaseMoved = false;
     var attachmentsMoved = false;
     var newAttachmentsInstalled = false;
 
@@ -198,7 +197,6 @@ class LifeOsBackupService {
       }
       if (await liveDbFile.exists()) {
         await liveDbFile.rename('${rollbackDatabase.path}.live');
-        databaseMoved = true;
       }
       await liveAttachments.parent.create(recursive: true);
       await stagedAttachments.rename(liveAttachments.path);
