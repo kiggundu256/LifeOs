@@ -201,6 +201,7 @@ class LifeOsBackupService {
         await liveDbFile.rename('${rollbackDatabase.path}.live');
         databaseMoved = true;
       }
+      await liveAttachments.parent.create(recursive: true);
       await stagedAttachments.rename(liveAttachments.path);
       newAttachmentsInstalled = true;
       await stagedDatabase.copy(dbPath);
@@ -386,19 +387,7 @@ class LifeOsBackupService {
     }).toList(growable: false);
   }
 
-  Future<void> _copyDirectory(Directory source, Directory target) async {
-    await target.create(recursive: true);
-    await for (final entity in source.list(recursive: true, followLinks: false)) {
-      final relative = p.relative(entity.path, from: source.path);
-      if (entity is Directory) {
-        await Directory(p.join(target.path, relative)).create(recursive: true);
-      } else if (entity is File) {
-        final destination = File(p.join(target.path, relative));
-        await destination.parent.create(recursive: true);
-        await entity.copy(destination.path);
-      }
-    }
-  }
+
 }
 
 class _ParsedBackup {
