@@ -147,6 +147,7 @@ class LifeOsBackupService {
     final liveAttachments = Directory(p.join(support.path, 'second_brain', 'attachments'));
     final rollbackDatabase = File(p.join(work.path, 'rollback.sqlite'));
     final rollbackAttachments = Directory(p.join(work.path, 'rollback-attachments'));
+    var databaseMoved = false;
     var attachmentsMoved = false;
     var newAttachmentsInstalled = false;
 
@@ -187,16 +188,21 @@ class LifeOsBackupService {
       await File(currentSnapshotPath).copy(rollbackDatabase.path);
       await AppDatabase.instance.closeForMaintenance();
       final liveDbFile = File(dbPath);
-      for (final suffix in ['-wal', '-shm']) {
-        final sidecar = File('$dbPath$suffix');
-        if (await sidecar.exists()) await sidecar.delete();
-      }
       if (await liveAttachments.exists()) {
         await liveAttachments.rename(rollbackAttachments.path);
         attachmentsMoved = true;
       }
       if (await liveDbFile.exists()) {
         await liveDbFile.rename('${rollbackDatabase.path}.live');
+        databaseMoved = true;
+      }
+      // Do not touch SQLite sidecars until the original database has been
+      // safely moved aside. A failure before this point must leave it intact.
+      if (databaseMoved) {
+        for (final suffix in ['-wal', '-shm']) {
+          final sidecar = File('$dbPath$suffix');
+          if (await sidecar.exists()) await sidecar.delete();
+        }
       }
       await liveAttachments.parent.create(recursive: true);
       await stagedAttachments.rename(liveAttachments.path);
@@ -224,14 +230,19 @@ class LifeOsBackupService {
         // Continue restoring the on-disk rollback files even if close fails.
       }
       final liveDbFile = File(dbPath);
-      if (await liveDbFile.exists()) await liveDbFile.delete();
-
       final liveRollback = File('${rollbackDatabase.path}.live');
       if (await liveRollback.exists()) {
+        // The original database was moved aside; remove any partial restored
+        // copy and put the exact original file back.
+        if (await liveDbFile.exists()) await liveDbFile.delete();
         await liveRollback.rename(dbPath);
-      } else if (await rollbackDatabase.exists()) {
+      } else if (databaseMoved && await rollbackDatabase.exists()) {
+        // Fallback only after we know the original database was moved.
+        if (await liveDbFile.exists()) await liveDbFile.delete();
         await rollbackDatabase.copy(dbPath);
       }
+      // If databaseMoved is false, failure happened before replacement.
+      // Leave the original live database completely untouched.
 
       // Remove any newly installed/partial attachment directory before
       // putting the original directory back.
