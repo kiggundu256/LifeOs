@@ -111,11 +111,12 @@ class LifeOsBackupService {
     final staging = await _writeTempDatabase(dbBytes);
     try {
       final version = manifest['databaseVersion'];
-      if (version is! int || version < 1 || version > _databaseVersion) {
+      if (version is! int || version != _databaseVersion) {
         throw StateError('This backup uses an unsupported LifeOS database version.');
       }
       await _validateDatabase(staging.path, version);
       final attachments = (manifest['attachments'] as List).cast<Map<String, dynamic>>();
+      await _validateAttachmentManifest(staging.path, attachments);
       return BackupSummary(
         createdAt: DateTime.parse(manifest['createdAt'] as String).toLocal(),
         databaseVersion: version,
@@ -154,6 +155,7 @@ class LifeOsBackupService {
     try {
       await stagedDatabase.writeAsBytes(databaseBytes, flush: true);
       await _validateDatabase(stagedDatabase.path, version);
+      await _validateAttachmentManifest(stagedDatabase.path, attachmentRows);
       await stagedAttachments.create(recursive: true);
 
       final db = await openDatabase(stagedDatabase.path, readOnly: false);
@@ -170,7 +172,8 @@ class LifeOsBackupService {
             final table = item['table'] as String;
             final id = item['id'] as int;
             final newPath = p.join(liveAttachments.path, relative);
-            await txn.update(table, {'stored_path': newPath}, where: 'id = ?', whereArgs: [id]);
+            final changed = await txn.update(table, {'stored_path': newPath}, where: 'id = ?', whereArgs: [id]);
+            if (changed != 1) throw StateError('An attachment record could not be restored.');
           }
         });
       } finally {
@@ -184,10 +187,6 @@ class LifeOsBackupService {
       final escapedCurrent = currentSnapshotPath.replaceAll("'", "''");
       await currentDb.execute("VACUUM INTO '\${escapedCurrent}'");
       await File(currentSnapshotPath).copy(rollbackDatabase.path);
-      if (await liveAttachments.exists()) {
-        await _copyDirectory(liveAttachments, rollbackAttachments);
-      }
-
       await AppDatabase.instance.closeForMaintenance();
       final liveDbFile = File(dbPath);
       for (final suffix in ['-wal', '-shm']) {
@@ -334,6 +333,40 @@ class LifeOsBackupService {
         'idea_attachments', 'task_completion_history', 'quick_captures', 'focus_sessions',
       };
       if (!names.containsAll(required)) throw StateError('The backup is missing required LifeOS data tables.');
+    } finally {
+      await db.close();
+    }
+  }
+
+
+  Future<void> _validateAttachmentManifest(
+    String databasePath,
+    List<Map<String, dynamic>> records,
+  ) async {
+    final db = await openDatabase(databasePath, readOnly: true);
+    try {
+      final expected = <String>{};
+      for (final record in records) {
+        final table = record['table'] as String;
+        final id = record['id'] as int;
+        final key = '$table:$id';
+        if (!expected.add(key)) throw StateError('The backup repeats an attachment record.');
+        final rows = await db.query(table, columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+        if (rows.isEmpty) throw StateError('The backup manifest refers to a missing attachment record.');
+      }
+      final actualRows = await db.rawQuery('''
+        SELECT 'idea_attachments' AS table_name, id FROM idea_attachments
+        UNION ALL
+        SELECT 'project_attachments' AS table_name, id FROM project_attachments
+      ''');
+      if (actualRows.length != records.length) {
+        throw StateError('The backup attachment inventory does not match its database.');
+      }
+      for (final row in actualRows) {
+        if (!expected.contains('${row['table_name']}:${row['id']}')) {
+          throw StateError('The backup database contains an attachment missing from its manifest.');
+        }
+      }
     } finally {
       await db.close();
     }
