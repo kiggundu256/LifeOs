@@ -402,7 +402,7 @@ class _ParsedBackup {
 
 /// Returns false for archive paths that could escape the backup's own namespace.
 bool isSafeLifeOsBackupEntryPath(String path) {
-  final normalized = path.replaceAll('\\\\', '/');
+  final normalized = path.replaceAll('\\', '/');
   if (normalized.isEmpty || normalized.startsWith('/') || RegExp(r'^[A-Za-z]:').hasMatch(normalized)) return false;
   return !normalized.split('/').any((part) => part.isEmpty || part == '.' || part == '..');
 }
