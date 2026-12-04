@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'screens/alarm_screen.dart';
+import 'screens/backup_restore_screen.dart';
 import 'screens/ai_assistant_screen.dart';
 import 'screens/focus_guard_screen.dart';
 
@@ -263,6 +264,14 @@ class _HomeScreenState extends State<HomeScreen> {
               Text('LifeOS', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.4)),
               Text('YOUR PERSONAL SPACE', style: TextStyle(fontSize: 9, letterSpacing: 1.35, fontWeight: FontWeight.w700, color: Color(0xFF7A8497))),
             ])),
+            IconButton(
+              tooltip: 'Backup & Restore',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const BackupRestoreScreen()),
+              ),
+              icon: const Icon(Icons.shield_outlined),
+              style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF536176)),
+            ),
             IconButton(
               tooltip: 'Refresh dashboard',
               onPressed: refreshData,
