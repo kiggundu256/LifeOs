@@ -57,9 +57,9 @@ class _BackupRestoreScreenState extends State<BackupRestoreScreen> {
           title: const Text('Restore this LifeOS backup?'),
           content: Text(
             'Backup date: $date\n'
-            'Database version: \${summary.databaseVersion}\n'
-            'Attachments: \${summary.attachmentCount}\n'
-            'File size: \${(summary.totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB\n\n'
+            'Database version: ${summary.databaseVersion}\n'
+            'Attachments: ${summary.attachmentCount}\n'
+            'File size: ${(summary.totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB\n\n'
             'Restoring replaces the data currently in this LifeOS installation. '
             'A recoverable copy of the current database and attachments is kept until the restore is verified. '
             'Your AI provider key is not included in the backup and will not be changed.',
