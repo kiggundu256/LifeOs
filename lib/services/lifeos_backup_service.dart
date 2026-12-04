@@ -147,9 +147,7 @@ class LifeOsBackupService {
     final liveAttachments = Directory(p.join(support.path, 'second_brain', 'attachments'));
     final rollbackDatabase = File(p.join(work.path, 'rollback.sqlite'));
     final rollbackAttachments = Directory(p.join(work.path, 'rollback-attachments'));
-    var databaseMoved = false;
     var attachmentsMoved = false;
-    var newDatabaseInstalled = false;
     var newAttachmentsInstalled = false;
 
     try {
@@ -199,13 +197,11 @@ class LifeOsBackupService {
       }
       if (await liveDbFile.exists()) {
         await liveDbFile.rename('${rollbackDatabase.path}.live');
-        databaseMoved = true;
       }
       await liveAttachments.parent.create(recursive: true);
       await stagedAttachments.rename(liveAttachments.path);
       newAttachmentsInstalled = true;
       await stagedDatabase.copy(dbPath);
-      newDatabaseInstalled = true;
 
       // Re-open and verify the installed database before deleting rollback files.
       final installed = await AppDatabase.instance.database;
@@ -220,19 +216,36 @@ class LifeOsBackupService {
       if (await rollbackDatabase.exists()) await rollbackDatabase.delete();
       if (await rollbackAttachments.exists()) await rollbackAttachments.delete(recursive: true);
     } catch (error) {
-      await AppDatabase.instance.closeForMaintenance();
+      // Recovery must also handle a partially copied new database. A failed
+      // File.copy can leave dbPath present before the success flag is set.
+      try {
+        await AppDatabase.instance.closeForMaintenance();
+      } catch (_) {
+        // Continue restoring the on-disk rollback files even if close fails.
+      }
       final liveDbFile = File(dbPath);
-      if (newDatabaseInstalled && await liveDbFile.exists()) await liveDbFile.delete();
-      if (databaseMoved && await File('${rollbackDatabase.path}.live').exists()) {
-        await File('${rollbackDatabase.path}.live').rename(dbPath);
+      if (await liveDbFile.exists()) await liveDbFile.delete();
+
+      final liveRollback = File('${rollbackDatabase.path}.live');
+      if (await liveRollback.exists()) {
+        await liveRollback.rename(dbPath);
       } else if (await rollbackDatabase.exists()) {
         await rollbackDatabase.copy(dbPath);
       }
-      if (newAttachmentsInstalled && await liveAttachments.exists()) {
+
+      // Remove any newly installed/partial attachment directory before
+      // putting the original directory back.
+      if ((newAttachmentsInstalled || attachmentsMoved) && await liveAttachments.exists()) {
         await liveAttachments.delete(recursive: true);
       }
       if (attachmentsMoved && await rollbackAttachments.exists()) {
         await rollbackAttachments.rename(liveAttachments.path);
+      }
+
+      // A restored database must never inherit stale WAL/SHM sidecars.
+      for (final suffix in ['-wal', '-shm']) {
+        final sidecar = File('$dbPath$suffix');
+        if (await sidecar.exists()) await sidecar.delete();
       }
       rethrow;
     } finally {
