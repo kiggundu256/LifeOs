@@ -40,7 +40,7 @@ class LifeOsBackupService {
     final stamp = DateTime.now().toIso8601String().replaceAll(':', '-').replaceAll('.', '-');
     return FilePicker.platform.saveFile(
       dialogTitle: 'Save LifeOS backup',
-      fileName: 'LifeOS-backup-\${stamp}.lifeosbackup',
+      fileName: 'LifeOS-backup-${stamp}.lifeosbackup',
       bytes: bytes,
     );
   }
@@ -48,13 +48,13 @@ class LifeOsBackupService {
   Future<Uint8List> createBackupArchive() async {
     final db = await AppDatabase.instance.database;
     final temp = await getTemporaryDirectory();
-    final work = await Directory(p.join(temp.path, 'lifeos-backup-\${DateTime.now().microsecondsSinceEpoch}')).create(recursive: true);
+    final work = await Directory(p.join(temp.path, 'lifeos-backup-${DateTime.now().microsecondsSinceEpoch}')).create(recursive: true);
     final snapshot = File(p.join(work.path, _databaseName));
     try {
       final escaped = snapshot.path.replaceAll("'", "''");
       // VACUUM INTO creates a transactionally consistent SQLite snapshot,
       // including committed WAL content, without closing the live database.
-      await db.execute("VACUUM INTO '\${escaped}'");
+      await db.execute("VACUUM INTO '${escaped}'");
       final snapshotBytes = await snapshot.readAsBytes();
       final archive = Archive();
       archive.addFile(ArchiveFile(_databaseName, snapshotBytes.length, snapshotBytes));
@@ -67,10 +67,10 @@ class LifeOsBackupService {
         final sourcePath = row['stored_path'] as String;
         final file = File(sourcePath);
         if (!await file.exists()) {
-          throw StateError('Backup stopped because an attachment is missing: \${p.basename(sourcePath)}');
+          throw StateError('Backup stopped because an attachment is missing: ${p.basename(sourcePath)}');
         }
         final data = await file.readAsBytes();
-        final archivePath = 'attachments/\${index}_\${sha256.convert(utf8.encode(sourcePath)).toString().substring(0, 16)}_\${p.basename(sourcePath)}';
+        final archivePath = 'attachments/${index}_${sha256.convert(utf8.encode(sourcePath)).toString().substring(0, 16)}_${p.basename(sourcePath)}';
         archive.addFile(ArchiveFile(archivePath, data.length, data));
         totalBytes += data.length;
         attachmentManifest.add({
@@ -133,12 +133,12 @@ class LifeOsBackupService {
     final manifest = parsed.manifest;
     final databaseBytes = parsed.files[_databaseName]!;
     final version = manifest['databaseVersion'];
-    if (version is! int || version < 1 || version > _databaseVersion) {
+    if (version is! int || version != _databaseVersion) {
       throw StateError('This backup uses an unsupported LifeOS database version.');
     }
 
     final temp = await getTemporaryDirectory();
-    final work = await Directory(p.join(temp.path, 'lifeos-restore-\${DateTime.now().microsecondsSinceEpoch}')).create(recursive: true);
+    final work = await Directory(p.join(temp.path, 'lifeos-restore-${DateTime.now().microsecondsSinceEpoch}')).create(recursive: true);
     final stagedDatabase = File(p.join(work.path, _databaseName));
     final stagedAttachments = Directory(p.join(work.path, 'attachments'));
     final attachmentRows = (manifest['attachments'] as List).cast<Map<String, dynamic>>();
@@ -185,12 +185,12 @@ class LifeOsBackupService {
       final currentDb = await AppDatabase.instance.database;
       final currentSnapshotPath = p.join(work.path, 'current.sqlite');
       final escapedCurrent = currentSnapshotPath.replaceAll("'", "''");
-      await currentDb.execute("VACUUM INTO '\${escapedCurrent}'");
+      await currentDb.execute("VACUUM INTO '${escapedCurrent}'");
       await File(currentSnapshotPath).copy(rollbackDatabase.path);
       await AppDatabase.instance.closeForMaintenance();
       final liveDbFile = File(dbPath);
       for (final suffix in ['-wal', '-shm']) {
-        final sidecar = File('\${dbPath}\${suffix}');
+        final sidecar = File('${dbPath}${suffix}');
         if (await sidecar.exists()) await sidecar.delete();
       }
       if (await liveAttachments.exists()) {
@@ -198,7 +198,7 @@ class LifeOsBackupService {
         attachmentsMoved = true;
       }
       if (await liveDbFile.exists()) {
-        await liveDbFile.rename('\${rollbackDatabase.path}.live');
+        await liveDbFile.rename('${rollbackDatabase.path}.live');
         databaseMoved = true;
       }
       await stagedAttachments.rename(liveAttachments.path);
@@ -213,8 +213,8 @@ class LifeOsBackupService {
         throw StateError('The restored database failed its final integrity check.');
       }
       await AppDatabase.instance.closeForMaintenance();
-      if (await File('\${rollbackDatabase.path}.live').exists()) {
-        await File('\${rollbackDatabase.path}.live').delete();
+      if (await File('${rollbackDatabase.path}.live').exists()) {
+        await File('${rollbackDatabase.path}.live').delete();
       }
       if (await rollbackDatabase.exists()) await rollbackDatabase.delete();
       if (await rollbackAttachments.exists()) await rollbackAttachments.delete(recursive: true);
@@ -222,8 +222,8 @@ class LifeOsBackupService {
       await AppDatabase.instance.closeForMaintenance();
       final liveDbFile = File(dbPath);
       if (newDatabaseInstalled && await liveDbFile.exists()) await liveDbFile.delete();
-      if (databaseMoved && await File('\${rollbackDatabase.path}.live').exists()) {
-        await File('\${rollbackDatabase.path}.live').rename(dbPath);
+      if (databaseMoved && await File('${rollbackDatabase.path}.live').exists()) {
+        await File('${rollbackDatabase.path}.live').rename(dbPath);
       } else if (await rollbackDatabase.exists()) {
         await rollbackDatabase.copy(dbPath);
       }
@@ -309,7 +309,7 @@ class LifeOsBackupService {
 
   Future<File> _writeTempDatabase(Uint8List bytes) async {
     final temp = await getTemporaryDirectory();
-    final file = File(p.join(temp.path, 'lifeos-validate-\${DateTime.now().microsecondsSinceEpoch}.sqlite'));
+    final file = File(p.join(temp.path, 'lifeos-validate-${DateTime.now().microsecondsSinceEpoch}.sqlite'));
     await file.writeAsBytes(bytes, flush: true);
     return file;
   }
