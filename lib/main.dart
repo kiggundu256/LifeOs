@@ -179,7 +179,7 @@ class _LifeOsShellState extends State<LifeOsShell> {
     ];
     return Scaffold(
       body: SafeArea(child: IndexedStack(index: _index, children: pages)),
-      floatingActionButton: _index == 6 ? null : FloatingActionButton.small(
+      floatingActionButton: (_index == 6 || _index == 7) ? null : FloatingActionButton.small(
         tooltip: 'Quick Capture',
         onPressed: () => setState(() => _index = 6),
         child: const Icon(Icons.add_rounded),
