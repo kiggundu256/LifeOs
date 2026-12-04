@@ -253,10 +253,13 @@ class LifeOsBackupService {
         await rollbackAttachments.rename(liveAttachments.path);
       }
 
-      // A restored database must never inherit stale WAL/SHM sidecars.
-      for (final suffix in ['-wal', '-shm']) {
-        final sidecar = File('$dbPath$suffix');
-        if (await sidecar.exists()) await sidecar.delete();
+      // Only remove sidecars after the original database has been moved
+      // aside. Before that point they belong to the untouched live database.
+      if (databaseMoved || await liveRollback.exists()) {
+        for (final suffix in ['-wal', '-shm']) {
+          final sidecar = File('$dbPath$suffix');
+          if (await sidecar.exists()) await sidecar.delete();
+        }
       }
       rethrow;
     } finally {
